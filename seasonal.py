@@ -1,6 +1,7 @@
 """Индивидуальная реакция товара на сезонность всего ассортимента."""
 
 import numpy as np
+import pandas as pd
 
 import neighbors
 import panel
@@ -47,11 +48,31 @@ def _personal(sales, index):
     return (0.6 * cycle + 0.4 * adjusted) * scale
 
 
-def forecast(history):
+def _season_weights(months):
+    """С ноября по март больше доверяем собственной сезонности каждого товара."""
+    low = np.isin(months, [11, 12, 1, 2, 3])
+    personal = np.where(low, 0.75, 0.30)
+    nearby = np.where(low, 0.10, 0.25)
+    return low, personal, nearby
+
+
+def forecast(history, *, by_season=False):
     """Сезонная модель, дополненная регрессией и прогнозом по похожим товарам."""
     sales = panel.sales_matrix(history)
     index = panel._index(sales)
-    future = panel._calendar(index, trend=0.35, recent=0.10)
     personal = _personal(sales, index)
     pooled = panel.relative_forecast(sales)
-    return (0.6 * personal + 0.25 * pooled) * future + 0.15 * neighbors.forecast(history)
+    nearby = neighbors.forecast(history)
+    if not by_season:
+        future = panel._calendar(index, trend=0.35, recent=0.10)
+        return (0.60 * personal + 0.25 * pooled) * future + 0.15 * nearby
+
+    last = history.columns.drop(["sku", "unit"])[-1]
+    dates = pd.period_range(pd.Period(last, freq="M") + 1, periods=3, freq="M")
+    low, w_personal, w_nearby = _season_weights(dates.month)
+    # Слабая регуляризация сохраняет зимние перепады. Летний пик сглаживаем сильнее.
+    winter = panel._calendar(index, trend=0.45, recent=0.25, short=0.12, smoothing=0.05)
+    summer = panel._calendar(index, trend=0.35, recent=0.10, smoothing=3.0)
+    future = np.where(low, winter, summer)
+    w_pooled = 1 - w_personal - w_nearby
+    return (w_personal * personal + w_pooled * pooled) * future + w_nearby * nearby

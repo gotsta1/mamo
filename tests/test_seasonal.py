@@ -3,7 +3,7 @@
 import unittest
 import numpy as np
 
-from seasonal import _personal, _sensitivity
+from seasonal import _personal, _sensitivity, _season_weights
 
 
 class SeasonalTests(unittest.TestCase):
@@ -14,6 +14,12 @@ class SeasonalTests(unittest.TestCase):
         self.assertTrue(np.all(np.diff(slope) > 0))
         np.testing.assert_allclose(_sensitivity(sales * 10, index), slope)
         self.assertTrue(0.9 < slope[1] < 1.1)
+
+    def test_season_boundaries(self):
+        low, personal, nearby = _season_weights([3, 4, 10, 11, 12, 1, 2])
+        np.testing.assert_array_equal(low, [True, False, False, True, True, True, True])
+        self.assertTrue(np.all(1 - personal - nearby > 0))
+        self.assertTrue(np.all(personal[low] > personal[~low].max()))
 
     def test_constant_and_zero(self):
         sales = np.array([[0.] * 18, [12.] * 18])
