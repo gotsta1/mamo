@@ -56,17 +56,22 @@ def _season_weights(months):
     return low, personal, nearby
 
 
-def forecast(history, *, by_season=False):
+def forecast(history, *, variant="adaptive"):
     """Сезонная модель, дополненная регрессией и прогнозом по похожим товарам."""
     sales = panel.sales_matrix(history)
     index = panel._index(sales)
     personal = _personal(sales, index)
     pooled = panel.relative_forecast(sales)
     nearby = neighbors.forecast(history)
-    if not by_season:
+    if variant == "smooth":
+        future = panel._calendar(index, trend=0.35, recent=0.10, smoothing=3.0)
+        return (0.40 * personal + 0.35 * pooled) * future + 0.25 * nearby
+    if variant == "adaptive":
         future = panel._calendar(index, trend=0.35, recent=0.10)
         return (0.60 * personal + 0.25 * pooled) * future + 0.15 * nearby
 
+    if variant != "calendar":
+        raise ValueError(f"Unknown seasonal model: {variant}")
     last = history.columns.drop(["sku", "unit"])[-1]
     dates = pd.period_range(pd.Period(last, freq="M") + 1, periods=3, freq="M")
     low, w_personal, w_nearby = _season_weights(dates.month)
