@@ -3,6 +3,7 @@
 import argparse
 from pathlib import Path
 import re
+from tempfile import NamedTemporaryFile
 
 import numpy as np
 import pandas as pd
@@ -133,6 +134,22 @@ def make_submission(history: pd.DataFrame, test: pd.DataFrame, prediction: np.nd
     return pd.DataFrame({"id": test["id"].to_numpy(copy=True), "prediction": prediction[rows, columns]})
 
 
+def save_csv(frame, output, *inputs, float_format=None):
+    """Атомарная запись CSV без перезаписи входов, в том числе через жёсткую ссылку."""
+    output = Path(output)
+    for source in inputs:
+        if source is not None and output.exists() and output.samefile(source):
+            raise ValueError(f"Output must be different from input {source}.")
+    output.parent.mkdir(exist_ok=True, parents=True)
+    with NamedTemporaryFile(dir=output.parent, suffix=".tmp", delete=False) as tmp:
+        temp = Path(tmp.name)
+    try:
+        frame.to_csv(temp, index=False, float_format=float_format, lineterminator="\n")
+        temp.replace(output)
+    finally:
+        temp.unlink(missing_ok=True)
+
+
 def _main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -156,8 +173,7 @@ def _main() -> None:
     else:
         test = pd.read_csv(args.test, dtype=str, keep_default_na=False)
         output = make_submission(train, test, baselines(train)[args.baseline])
-    args.output.parent.mkdir(parents=True, exist_ok=True)
-    output.to_csv(args.output, index=False)
+    save_csv(output, args.output, args.train, getattr(args, "test", None))
 
 
 if __name__ == "__main__":

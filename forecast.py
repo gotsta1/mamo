@@ -5,15 +5,18 @@ from pathlib import Path
 
 import pandas as pd
 
-from evaluation import load_train, make_submission
+from evaluation import load_train, make_submission, save_csv
 import neighbors
 import panel
+import seasonal
 
-VARIANTS = ("blend", "panel")
+VARIANTS = ("adaptive", "blend", "panel")
 
 
-def predict(history, variant="blend"):
+def predict(history, variant="adaptive"):
     """Рассчитать три прогноза на товар, используя только переданную историю."""
+    if variant == "adaptive":
+        return seasonal.forecast(history)
     if variant == "blend":
         return 0.70 * panel.forecast(history) + 0.30 * neighbors.forecast(history)
     if variant == "panel":
@@ -21,15 +24,12 @@ def predict(history, variant="blend"):
     raise ValueError(f"Unknown variant: {variant}")
 
 
-def generate(train_path, test_path, output_path, variant="blend"):
+def generate(train_path, test_path, output_path, variant="adaptive"):
     train = load_train(train_path)
     test = pd.read_csv(test_path, dtype=str, keep_default_na=False)
-    output = Path(output_path)
-    if output.resolve() in {Path(p).resolve() for p in (train_path, test_path)}:
-        raise ValueError("Output must be different from the input files.")
     result = make_submission(train, test, predict(train, variant))
-    output.parent.mkdir(parents=True, exist_ok=True)
-    result.to_csv(output, index=False, float_format="%.6f" if variant == "panel" else "%.4f", lineterminator="\n")
+    precision = "%.6f" if variant == "panel" else "%.4f"
+    save_csv(result, output_path, train_path, test_path, float_format=precision)
     return len(result)
 
 
@@ -38,7 +38,7 @@ def main():
     parser.add_argument("--train", type=Path, default=Path("data/train.csv"))
     parser.add_argument("--test", type=Path, default=Path("data/test.csv"))
     parser.add_argument("--output", type=Path, default=Path("submission.csv"))
-    parser.add_argument("--variant", choices=VARIANTS, default="blend")
+    parser.add_argument("--variant", choices=VARIANTS, default="adaptive")
     args = parser.parse_args()
     size = generate(args.train, args.test, args.output, args.variant)
     print(f"{args.output} · {args.variant} · {size} predictions")

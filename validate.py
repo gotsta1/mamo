@@ -6,7 +6,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from evaluation import CUTOFFS, HORIZON, baselines, load_train, metrics, split
+from evaluation import CUTOFFS, HORIZON, baselines, load_train, metrics, save_csv, split
 from forecast import VARIANTS, predict
 import neighbors
 
@@ -44,9 +44,9 @@ def summarize(rows):
         "worst": grouped["wape"].max(),
     })
     for name in ("1", "2", "3", "top50"):
-        result[f"wape_{name}"] = totals[f"error_{name}"] / totals[f"actual_{name}"]
+        result[f"wape_{name}"] = totals[f"error_{name}"] / totals[f"actual_{name}"].replace(0, np.nan)
     rest = totals["abs_actual_sum"] - totals["actual_top50"]
-    result["wape_rest"] = (totals["abs_error_sum"] - totals["error_top50"]) / rest
+    result["wape_rest"] = (totals["abs_error_sum"] - totals["error_top50"]) / rest.replace(0, np.nan)
     return result.sort_values("wape")
 
 
@@ -62,14 +62,13 @@ def main():
     months = train.columns.drop(["sku", "unit"])
     cutoffs = months[17:-HORIZON] if args.monthly else CUTOFFS
     rows = backtest(train, cutoffs)
-    args.output.parent.mkdir(exist_ok=True, parents=True)
-    rows.to_csv(args.output, index=False)
+    save_csv(rows, args.output, args.train)
     print(rows[["cutoff", "model", "wape", "median_mase", "share_lt1", "n_mase"]].round(5).to_string(index=False))
     print("\nWAPE по суммам за все окна")
-    print(summarize(rows).round(5).to_string())
+    print(summarize(rows).round(5).to_string(na_rep="н/д"))
     if args.monthly:
         print("\nДополнительные пересекающиеся окна без четырёх основных")
-        print(summarize(rows.loc[~rows.cutoff.isin(CUTOFFS)]).round(5).to_string())
+        print(summarize(rows.loc[~rows.cutoff.isin(CUTOFFS)]).round(5).to_string(na_rep="н/д"))
 
 
 if __name__ == "__main__":

@@ -7,7 +7,7 @@ import unittest
 import numpy as np
 import pandas as pd
 
-from evaluation import CUTOFFS, split
+from evaluation import CUTOFFS, save_csv, split
 from forecast import VARIANTS, generate, predict
 from validate import backtest, summarize
 
@@ -47,6 +47,24 @@ class ForecastTests(unittest.TestCase):
                 generate(train_path, test_path, train_path)
             with self.assertRaises(ValueError):
                 generate(train_path, test_path, test_path)
+
+
+    def test_existing_input_alias_is_protected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            train = Path(directory) / "train.csv"
+            alias = Path(directory) / "other.csv"
+            train.write_text("unchanged")
+            alias.hardlink_to(train)
+            with self.assertRaises(ValueError):
+                save_csv(training_table(), alias, train)
+            self.assertEqual(train.read_text(), "unchanged")
+
+    def test_zero_horizon_denominator_is_undefined(self):
+        frame = training_table()
+        frame["2020-12"] = 0
+        summary = summarize(backtest(frame, ["2020-11"]))
+        self.assertTrue(summary.wape_1.isna().all())
+        self.assertTrue(np.isfinite(summary.wape).all())
 
     def test_hidden_months_cannot_change_predictions(self):
         frame = training_table()

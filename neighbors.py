@@ -1,7 +1,6 @@
 """Перенос сезонной динамики похожих товаров из прошлых лет."""
 
 import numpy as np
-from scipy.spatial.distance import cdist
 
 from evaluation import HORIZON, SEASON
 
@@ -13,6 +12,14 @@ def _profile(sales, width):
     # Сжимаем выбросы и повышаем вес последних месяцев при сравнении профилей.
     weights = np.linspace(0.65, 1.35, width) / np.sqrt(width)
     return scale, np.arcsinh(normalized.clip(-6, 6)) * weights
+
+
+def _distances(query, donors):
+    """Квадраты расстояний. Суммируем помесячно, чтобы не хранить массив SKU × SKU × время."""
+    distance = np.zeros((len(query), len(donors)))
+    for current, past in zip(query.T, donors.T):
+        distance += (current[:, None] - past) ** 2
+    return distance
 
 
 def _nearest(distances, k):
@@ -44,7 +51,7 @@ def forecast(history, *, k=12, width=18):
         length = min(width, stop)
         scale, query = _profile(sales, length)
         base, donors = _profile(sales[:, :stop], length)
-        distance = cdist(query, donors, metric="sqeuclidean")
+        distance = _distances(query, donors)
         level_gap = abs(np.log1p(scale)[:, None] - np.log1p(base))
         distance += (0.035 * np.minimum(level_gap, 6)) ** 2 + 0.025 * age
         np.fill_diagonal(distance, np.inf)

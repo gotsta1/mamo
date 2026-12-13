@@ -25,11 +25,11 @@ def _index(sales, labels=None):
     return past, relative_median(labels)
 
 
-def _calendar(index, trend=0.7, smoothing=1.0):
+def _calendar(index, trend=0.7, smoothing=1.0, recent=0.0):
     """Оценка годового роста и 12 сглаженных эффектов месяца на лог-шкале."""
     n = len(index)
-    annual_change = np.median(np.log(index[YEAR:] / index[:-YEAR]))
-    slope = trend * annual_change / YEAR
+    changes = np.log(index[YEAR:] / index[:-YEAR])
+    slope = (trend * np.median(changes) + recent * np.median(changes[-6:])) / YEAR
     time = np.arange(n + HORIZON)
     months = np.eye(YEAR)
     design = months[time % YEAR]
@@ -84,13 +84,8 @@ def _fit(x, y, scale):
     return coef
 
 
-def forecast(history: pd.DataFrame, *, trend=0.7, smoothing=1.0) -> np.ndarray:
-    """Обучить по переданной истории и вернуть матрицу SKU × 3 в порядке строк."""
-    values = history.drop(columns=["sku", "unit"]).to_numpy(dtype=float)
-    if values.shape[1] < MIN_HISTORY + HORIZON or not np.isfinite(values).all():
-        raise ValueError("Нужно минимум 18 месяцев истории с конечными продажами.")
-    # Отрицательные продажи остаются в факте для оценки, в модели берём нижнюю границу 0.
-    sales = values.clip(min=0)
+def relative_forecast(sales):
+    """Обучить три регрессии и вернуть прогноз без общего календарного множителя."""
     samples = [[] for _ in range(HORIZON)]
     for stop in range(MIN_HISTORY, sales.shape[1]):
         past = sales[:, :stop]
@@ -103,11 +98,25 @@ def forecast(history: pd.DataFrame, *, trend=0.7, smoothing=1.0) -> np.ndarray:
             samples[h].append((x, y, scale))
 
     index = _index(sales)
-    future = _calendar(index, trend, smoothing)
     predictions = []
     for h, blocks in enumerate(samples):
         x, y, scale = (np.concatenate(parts) for parts in zip(*blocks))
         coef = _fit(x, y, scale)
         x_new, scale_new = _features(sales, index, h)
-        predictions.append((x_new @ coef).clip(min=0) * scale_new * future[h])
+        predictions.append((x_new @ coef).clip(min=0) * scale_new)
     return np.column_stack(predictions)
+
+
+def sales_matrix(history):
+    """Проверить длину истории и получить неотрицательные продажи для моделирования."""
+    values = history.drop(columns=["sku", "unit"]).to_numpy(dtype=float)
+    if values.shape[1] < MIN_HISTORY + HORIZON or not np.isfinite(values).all():
+        raise ValueError("Нужно минимум 18 месяцев истории с конечными продажами.")
+    # Отрицательные продажи остаются в факте для оценки, в модели берём нижнюю границу 0.
+    return values.clip(min=0)
+
+
+def forecast(history: pd.DataFrame, *, trend=0.7, smoothing=1.0) -> np.ndarray:
+    """Обучить по переданной истории и вернуть матрицу SKU × 3 в порядке строк."""
+    sales = sales_matrix(history)
+    return relative_forecast(sales) * _calendar(_index(sales), trend, smoothing)
