@@ -221,3 +221,13 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Private course data and local experiment outputs
+/data/
+/artifacts/
+/submission*.csv
+/validation*.csv
+/mase_by_sku*.csv
+/utmn-sku-sales-forecast-2026*.zip
+/kaggle.json
+/catboost_info/
