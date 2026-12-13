@@ -1,0 +1,71 @@
+"""Сквозные проверки на синтетической истории без файлов конкурса."""
+
+from pathlib import Path
+import tempfile
+import unittest
+
+import numpy as np
+import pandas as pd
+
+from evaluation import CUTOFFS, split
+from forecast import VARIANTS, generate, predict
+from validate import backtest, summarize
+
+
+def training_table():
+    rng = np.random.default_rng(42)
+    months = pd.period_range("2019-01", periods=35, freq="M").astype(str)
+    frame = pd.DataFrame(rng.integers(0, 100, size=(55, len(months))), columns=months)
+    frame.insert(0, "unit", "test")
+    frame.insert(0, "sku", [f"{i:04d}" for i in range(len(frame))])
+    return frame
+
+
+class ForecastTests(unittest.TestCase):
+    def test_cli_files_and_repetition(self):
+        frame = training_table()
+        future = ["2021-12", "2022-01", "2022-02"]
+        test = pd.DataFrame([
+            (f"{i}_{month}", i, "test", month)
+            for i in frame.sku for month in future
+        ], columns=["id", "sku", "unit", "month"]).sample(frac=1, random_state=42)
+        with tempfile.TemporaryDirectory() as directory:
+            train_path, test_path, result = [Path(directory) / f"{s}.csv" for s in ("train", "test", "result")]
+            frame.to_csv(train_path, index=False)
+            test.to_csv(test_path, index=False)
+            for variant in VARIANTS:
+                with self.subTest(variant=variant):
+                    self.assertEqual(generate(train_path, test_path, result, variant), len(test))
+                    saved = result.read_bytes()
+                    generate(train_path, test_path, result, variant)
+                    self.assertEqual(saved, result.read_bytes())
+                    output = pd.read_csv(result)
+                    self.assertEqual(list(output), ["id", "prediction"])
+                    self.assertEqual(output.id.tolist(), test.id.tolist())
+                    self.assertTrue(np.isfinite(output.prediction).all())
+            with self.assertRaises(ValueError):
+                generate(train_path, test_path, train_path)
+            with self.assertRaises(ValueError):
+                generate(train_path, test_path, test_path)
+
+    def test_hidden_months_cannot_change_predictions(self):
+        frame = training_table()
+        history, labels = split(frame, CUTOFFS[0])
+        frame.loc[:, "2020-12":] += 1000000
+        altered, new_labels = split(frame, CUTOFFS[0])
+        self.assertFalse(np.array_equal(labels, new_labels))
+        for variant in VARIANTS:
+            np.testing.assert_array_equal(predict(history, variant), predict(altered, variant))
+
+    def test_wape_aggregation(self):
+        rows = backtest(training_table())
+        summary = summarize(rows)
+        for name, group in rows.groupby("model"):
+            self.assertEqual(len(group), len(CUTOFFS))
+            self.assertAlmostEqual(summary.loc[name, "wape"], group.abs_error_sum.sum() / group.abs_actual_sum.sum())
+            self.assertAlmostEqual(summary.loc[name, "worst"], group.wape.max())
+            self.assertAlmostEqual(summary.loc[name, "wape_3"], group.error_3.sum() / group.actual_3.sum())
+
+
+if __name__ == "__main__":
+    unittest.main()
