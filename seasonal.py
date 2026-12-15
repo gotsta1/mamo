@@ -1,5 +1,7 @@
 """Индивидуальная реакция товара на сезонность всего ассортимента."""
 
+from dataclasses import dataclass
+
 import numpy as np
 import pandas as pd
 
@@ -56,32 +58,47 @@ def _season_weights(months):
     return low, personal, nearby
 
 
-def adaptive(history, sales, index, future):
-    """Базовая смесь с переданным прогнозом общего индекса."""
-    own = _personal(sales, index)
-    pooled = panel.relative_forecast(sales)
-    return (0.60 * own + 0.25 * pooled) * future + 0.15 * neighbors.forecast(history)
+@dataclass(frozen=True)
+class Features:
+    """Общие расчёты для одной временной границы. Новому окну нужен свой объект."""
+    sales: np.ndarray
+    index: np.ndarray
+    personal: np.ndarray
+    regression: np.ndarray
+    nearby: np.ndarray
+    dates: pd.PeriodIndex
 
 
-def forecast(history, *, variant="adaptive"):
-    """Сезонная модель, дополненная регрессией и прогнозом по похожим товарам."""
+def prepare(history):
+    """Обучить регрессию и найти аналоги один раз на всю группу моделей."""
     sales = panel.sales_matrix(history)
     index = panel._index(sales)
+    last = history.columns.drop(["sku", "unit"])[-1]
+    dates = pd.period_range(pd.Period(last, freq="M") + 1, periods=3, freq="M")
+    return Features(sales, index, _personal(sales, index), panel.relative_forecast(sales),
+                    neighbors.forecast(history), dates)
+
+
+def adaptive(data, future):
+    """Базовая смесь с переданным прогнозом общего индекса."""
+    return (0.60 * data.personal + 0.25 * data.regression) * future + 0.15 * data.nearby
+
+
+def project(data, *, variant):
+    """Применить одну из трёх схем сезонности к общим компонентам."""
+    index = data.index
     if variant == "adaptive":
         future = panel._calendar(index, trend=0.35, recent=0.10)
-        return adaptive(history, sales, index, future)
+        return adaptive(data, future)
 
-    personal = _personal(sales, index)
-    pooled = panel.relative_forecast(sales)
-    nearby = neighbors.forecast(history)
+    personal, pooled, nearby = data.personal, data.regression, data.nearby
     if variant == "smooth":
         future = panel._calendar(index, trend=0.35, recent=0.10, smoothing=3.0)
         return (0.40 * personal + 0.35 * pooled) * future + 0.25 * nearby
 
     if variant != "calendar":
         raise ValueError(f"Unknown seasonal model: {variant}")
-    last = history.columns.drop(["sku", "unit"])[-1]
-    dates = pd.period_range(pd.Period(last, freq="M") + 1, periods=3, freq="M")
+    dates = data.dates
     low, w_personal, w_nearby = _season_weights(dates.month)
     # Слабая регуляризация сохраняет зимние перепады. Летний пик сглаживаем сильнее.
     winter = panel._calendar(index, trend=0.45, recent=0.25, short=0.12, smoothing=0.05)
@@ -89,3 +106,7 @@ def forecast(history, *, variant="adaptive"):
     future = np.where(low, winter, summer)
     w_pooled = 1 - w_personal - w_nearby
     return (w_personal * personal + w_pooled * pooled) * future + w_nearby * nearby
+
+
+def forecast(history, *, variant="adaptive"):
+    return project(prepare(history), variant=variant)

@@ -7,8 +7,7 @@ import numpy as np
 import pandas as pd
 
 from evaluation import CUTOFFS, HORIZON, baselines, load_train, metrics, save_csv, split
-from forecast import VARIANTS, predict
-import neighbors
+from forecast import VARIANTS, predict_models
 
 
 def backtest(train, cutoffs=CUTOFFS):
@@ -17,9 +16,7 @@ def backtest(train, cutoffs=CUTOFFS):
     for cutoff in cutoffs:
         history, actual = split(train, cutoff)
         forecasts = baselines(history)
-        forecasts["neighbors"] = neighbors.forecast(history)
-        for variant in VARIANTS:
-            forecasts[variant] = predict(history, variant)
+        forecasts.update(predict_models(history, ("neighbors", *VARIANTS)))
 
         last_year = history.drop(columns=["sku", "unit"]).iloc[:, -12:]
         top = np.argsort(-abs(last_year.to_numpy(float)).sum(axis=1), kind="stable")[:50]

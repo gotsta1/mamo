@@ -3,7 +3,6 @@
 import numpy as np
 
 import crest
-import early
 import exposure
 import groups
 import panel
@@ -59,13 +58,18 @@ def by_size(sales, pred, *, seasonal=False):
     return pred * (1 + .06 * correction)
 
 
-def forecast(history, *, variant):
+def initial_model(variant):
+    """У стабильных рядов и у общего индекса разные оценки сдвига спроса."""
+    return "crest" if variant == "basket" or variant in TIMING else "rise"
+
+
+def refine(data, base, *, variant):
     """Построить прогноз с переносом по общему индексу или по стабильным рядам."""
     if variant not in VARIANTS:
         raise ValueError(f"Unknown group model: {variant}")
-    stable = variant == "basket" or variant in TIMING
+    stable = initial_model(variant) == "crest"
     seasonal = variant == "grove" or variant in TIMING
-    sales, dates, base = early.project(history, variant="crest" if stable else "rise")
+    sales, dates = data.sales, data.dates
     reconciled = reconcile(sales, base, partial=stable)
     sized = by_size(sales, reconciled, seasonal=seasonal)
     grouped = groups.adjust(sales, sized)

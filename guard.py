@@ -26,10 +26,11 @@ def combine(sales, index, future, direct):
     return 0.80 * direct + 0.20 * pooled
 
 
+def project(data):
+    """Применить сглаженный индекс к уже рассчитанным компонентам."""
+    future = panel.seasonal_curve(data.index, growth(data.index))
+    return combine(data.sales, data.index, future, seasonal.adaptive(data, future))
+
+
 def forecast(history):
-    """По одному и тому же будущему индексу построить два прогноза для каждого SKU."""
-    sales = panel.sales_matrix(history)
-    index = panel._index(sales)
-    future = panel.seasonal_curve(index, growth(index))
-    direct = seasonal.adaptive(history, sales, index, future)
-    return combine(sales, index, future, direct)
+    return project(seasonal.prepare(history))

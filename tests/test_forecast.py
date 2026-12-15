@@ -3,12 +3,15 @@
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 import pandas as pd
 
 from evaluation import CUTOFFS, save_csv, split
-from forecast import VARIANTS, generate, predict
+from forecast import VARIANTS, generate, predict, predict_models
+import neighbors
+import panel
 from validate import backtest, summarize
 
 
@@ -74,6 +77,27 @@ class ForecastTests(unittest.TestCase):
         self.assertFalse(np.array_equal(labels, new_labels))
         for variant in VARIANTS:
             np.testing.assert_array_equal(predict(history, variant), predict(altered, variant))
+
+    def test_batch_and_separate_predictions_match(self):
+        frame = training_table()
+        for cutoff in (CUTOFFS[0], CUTOFFS[-1]):
+            history, _ = split(frame, cutoff)
+            together = predict_models(history, tuple(reversed(VARIANTS)))
+            for name in VARIANTS:
+                with self.subTest(cutoff=cutoff, model=name):
+                    np.testing.assert_array_equal(together[name], predict(history, name))
+
+    def test_shared_fit_once_per_cutoff(self):
+        frame = training_table()
+        with patch("neighbors.forecast", wraps=neighbors.forecast) as nearby, \
+                patch("panel.relative_forecast", wraps=panel.relative_forecast) as regression:
+            backtest(frame, CUTOFFS[:2])
+        for method in (nearby, regression):
+            self.assertEqual(method.call_count, 2)
+            lengths = [args.args[0].shape[0] for args in method.call_args_list]
+            self.assertEqual(lengths, [len(frame)] * 2)
+        ends = [call.args[0].columns[-1] for call in nearby.call_args_list]
+        self.assertEqual(ends, list(CUTOFFS[:2]))
 
     def test_wape_aggregation(self):
         rows = backtest(training_table())

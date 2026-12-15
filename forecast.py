@@ -8,7 +8,6 @@ import pandas as pd
 from evaluation import load_train, make_submission, save_csv
 import early
 import guard
-import neighbors
 import panel
 import relay
 import seasonal
@@ -20,21 +19,45 @@ VARIANTS = (*WINTER_VARIANTS, *GROUP_VARIANTS, "guard", *SEASONAL_VARIANTS, "ble
 DEFAULT_MODEL = VARIANTS[0]
 
 
+def predict_models(history, variants=VARIANTS):
+    """Рассчитать несколько моделей с однократным обучением общих компонент."""
+    data = seasonal.prepare(history)
+    projections = {}
+    forecasts = {}
+    for variant in variants:
+        if variant in GROUP_VARIANTS or variant in WINTER_VARIANTS:
+            grouped = variant in GROUP_VARIANTS
+            initial = relay.initial_model(variant) if grouped else variant
+            if initial not in projections:
+                projections[initial] = early.project(data, variant=initial)
+            base = projections[initial]
+            if grouped:
+                result = relay.refine(data, base, variant=variant)
+            else:
+                result = early.refine(data, base, variant)
+        elif variant == "guard":
+            result = guard.project(data)
+        elif variant in SEASONAL_VARIANTS:
+            result = seasonal.project(data, variant=variant)
+        elif variant == "neighbors":
+            result = data.nearby
+        elif variant in ("panel", "blend"):
+            result = data.regression * panel._calendar(data.index)
+            if variant == "blend":
+                result = .70 * result + .30 * data.nearby
+        else:
+            raise ValueError(f"Unknown variant: {variant}")
+        forecasts[variant] = result
+    return forecasts
+
+
 def predict(history, variant=DEFAULT_MODEL):
     """Рассчитать три прогноза на товар, используя только переданную историю."""
-    if variant in GROUP_VARIANTS:
-        return relay.forecast(history, variant=variant)
-    if variant in WINTER_VARIANTS:
-        return early.forecast(history, variant=variant)
-    if variant == "guard":
-        return guard.forecast(history)
-    if variant in SEASONAL_VARIANTS:
-        return seasonal.forecast(history, variant=variant)
-    if variant == "blend":
-        return 0.70 * panel.forecast(history) + 0.30 * neighbors.forecast(history)
     if variant == "panel":
         return panel.forecast(history)
-    raise ValueError(f"Unknown variant: {variant}")
+    if variant not in VARIANTS:
+        raise ValueError(f"Unknown variant: {variant}")
+    return predict_models(history, (variant,))[variant]
 
 
 def generate(train_path, test_path, output_path, variant=DEFAULT_MODEL):

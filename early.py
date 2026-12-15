@@ -1,11 +1,9 @@
 """Сезонный спад и рост с разной чувствительностью по каждому товару."""
 
 import numpy as np
-import pandas as pd
 
 import crest
 import guard
-import neighbors
 import panel
 import profiles
 import rise
@@ -94,20 +92,14 @@ def winter_index(index, *, adjust=True):
     return expected * (1 - np.clip(gap * weights / expected, -0.15, 0.15))
 
 
-def project(history, *, variant):
+def project(data, *, variant):
     """Собрать прогноз до согласования товарных долей, используя только историю."""
     if variant not in ("early", "rise", "crest"):
         raise ValueError(f"Unknown winter model: {variant}")
-    sales = panel.sales_matrix(history)
-    index = panel._index(sales)
-    last = history.columns.drop(["sku", "unit"])[-1]
-    dates = pd.period_range(pd.Period(last, freq="M") + 1, periods=3, freq="M")
-    cold = np.isin(dates.month, [12, 1, 2])
-
-    own = seasonal._personal(sales, index)
-    regression = panel.relative_forecast(sales)
-    nearby = neighbors.forecast(history)
-    result = np.empty((len(history), panel.HORIZON))
+    sales, index = data.sales, data.index
+    cold = np.isin(data.dates.month, [12, 1, 2])
+    own, regression, nearby = data.personal, data.regression, data.nearby
+    result = np.empty((len(sales), panel.HORIZON))
     if cold.any():
         future = winter_index(index, adjust=variant == "early")
         reference = panel._calendar(index, trend=0.35, recent=0.10)
@@ -132,13 +124,17 @@ def project(history, *, variant):
         warm = (0.60 * profiles.forecast(sales, index, broad)
                 + (0.10 * own + 0.15 * regression) * broad + 0.15 * nearby)
         result[:, ~cold] = warm[:, ~cold]
-    return sales, dates, result
+    return result
+
+
+def refine(data, result, variant):
+    if variant == "crest":
+        result = crest.related_products(data.sales, result)
+        result = crest.recovery(data.sales, result, data.dates.month)
+    return result
 
 
 def forecast(history, *, variant="early"):
     """Для зимы учесть сдвиг спроса, для остальных месяцев сильнее сгладить сезон."""
-    sales, dates, result = project(history, variant=variant)
-    if variant == "crest":
-        result = crest.related_products(sales, result)
-        result = crest.recovery(sales, result, dates.month)
-    return result
+    data = seasonal.prepare(history)
+    return refine(data, project(data, variant=variant), variant)
