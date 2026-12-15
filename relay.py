@@ -1,5 +1,7 @@
 """Согласование прогнозов крупных товаров и долей спроса внутри групп."""
 
+from dataclasses import dataclass
+
 import numpy as np
 
 import crest
@@ -9,9 +11,32 @@ import panel
 import profiles
 
 
-TIMING = ("beam", "bridge", "orbit")
-PROFILE = (*TIMING, "cadence")
-VARIANTS = ("relay", "basket", "anchor", "grove", *PROFILE)
+@dataclass(frozen=True)
+class Recipe:
+    """Шаги, которые различают варианты при одинаковых входных данных."""
+
+    base: str
+    seasonal: bool = False
+    persistence: bool = True
+    quarter: bool = True
+    timing: str = "none"
+    calendar: float = 0.
+
+
+RECIPES = {
+    "relay": Recipe("rise", quarter=False),
+    "basket": Recipe("crest", quarter=False),
+    "anchor": Recipe("rise"),
+    "grove": Recipe("rise", seasonal=True),
+    "beam": Recipe("crest", seasonal=True, timing="share"),
+    "bridge": Recipe("crest", seasonal=True, timing="share", calendar=.5),
+    "orbit": Recipe("crest", seasonal=True, timing="share", calendar=1.),
+    "cadence": Recipe("crest", seasonal=True, timing="noise", calendar=1.),
+    "still": Recipe("rise", persistence=False),
+    "leaf": Recipe("rise", seasonal=True, timing="noise", calendar=1.),
+    "board": Recipe("crest", timing="noise", calendar=1.),
+}
+VARIANTS = tuple(RECIPES)
 
 
 def reconcile(sales, pred, *, partial=False):
@@ -61,30 +86,33 @@ def by_size(sales, pred, *, seasonal=False):
 
 def initial_model(variant):
     """У стабильных рядов и у общего индекса разные оценки сдвига спроса."""
-    return "crest" if variant == "basket" or variant in PROFILE else "rise"
+    if variant not in RECIPES:
+        raise ValueError(f"Unknown group model: {variant}")
+    return RECIPES[variant].base
 
 
 def refine(data, base, *, variant):
-    """Построить прогноз с переносом по общему индексу или по стабильным рядам."""
-    if variant not in VARIANTS:
-        raise ValueError(f"Unknown group model: {variant}")
+    """Применить один набор поправок к общим прогнозам."""
     stable = initial_model(variant) == "crest"
-    seasonal = variant == "grove" or variant in PROFILE
+    recipe = RECIPES[variant]
     sales, dates = data.sales, data.dates
     reconciled = reconcile(sales, base, partial=stable)
-    sized = by_size(sales, reconciled, seasonal=seasonal)
-    grouped = groups.adjust(sales, sized)
-    index, projected = panel._index(sales, grouped)
-    result = profiles.persistence(sales, grouped, index, projected)
+    sized = by_size(sales, reconciled, seasonal=recipe.seasonal)
+    result = groups.adjust(sales, sized)
+    if recipe.persistence:
+        index, projected = panel._index(sales, result)
+        result = profiles.persistence(sales, result, index, projected)
 
-    if variant in TIMING:
+    # Поправка по доле лидера использует исходные месячные объёмы.
+    # Поправка по шуму сравнивает уже скорректированный квартал с историей.
+    if recipe.timing == "share":
         result = groups.timing(sales, result)
-    if variant not in ("relay", "basket"):
+    if recipe.quarter:
         result = groups.quarter(sales, result)
-    if variant == "cadence":
+    if recipe.timing == "noise":
         result = groups.cadence(sales, result)
-    if variant in ("bridge", "orbit", "cadence"):
+    if recipe.calendar:
         start = dates[0] - sales.shape[1]
         factor = exposure.multiplier(sales, result, start)
-        result *= np.sqrt(factor) if variant == "bridge" else factor
+        result *= np.sqrt(factor) if recipe.calendar == .5 else factor
     return result

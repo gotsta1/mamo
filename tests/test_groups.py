@@ -1,6 +1,7 @@
 """Свойства нормировки, мягкой группировки и оценки длительности отклонений."""
 
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import numpy as np
@@ -119,6 +120,32 @@ class GroupTests(unittest.TestCase):
         self.assertTrue(np.isfinite(z).all() and (abs(z - p) <= .25001 * p).all())
         np.testing.assert_array_equal(y, self.sales)
         np.testing.assert_array_equal(p, self.base)
+
+    def test_still_is_anchor_without_persistence(self):
+        data = SimpleNamespace(sales=self.sales, dates=pd.period_range("2021-12", periods=3, freq="M"))
+        expected = relay.refine(data, self.base, variant="still")
+        with patch("profiles.persistence", side_effect=lambda y, p, g, f: p) as fit:
+            actual = relay.refine(data, self.base, variant="anchor")
+            fit.assert_called_once()
+        np.testing.assert_array_equal(actual, expected)
+        with patch("profiles.persistence", side_effect=AssertionError):
+            relay.refine(data, self.base, variant="still")
+
+    def test_noise_profiles_match_their_declared_bases(self):
+        data = SimpleNamespace(sales=self.sales, dates=pd.period_range("2021-12", periods=3, freq="M"))
+        for name, source, seasonal in [("cadence", "crest", True), ("leaf", "rise", True),
+                                        ("board", "crest", False)]:
+            with self.subTest(model=name):
+                self.assertEqual(relay.initial_model(name), source)
+                with patch("relay.by_size", wraps=relay.by_size) as size, \
+                        patch("groups.cadence", wraps=groups.cadence) as noise, \
+                        patch("groups.timing", side_effect=AssertionError):
+                    result = relay.refine(data, self.base, variant=name)
+                self.assertEqual(size.call_args.kwargs["seasonal"], seasonal)
+                noise.assert_called_once()
+                self.assertTrue(np.isfinite(result).all() and (result >= 0).all())
+        with self.assertRaises(ValueError):
+            relay.initial_model("unknown")
 
     def test_end_to_end_short_full_and_empty_histories(self):
         for n in [18, 35]:
