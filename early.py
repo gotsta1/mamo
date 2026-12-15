@@ -94,8 +94,8 @@ def winter_index(index, *, adjust=True):
     return expected * (1 - np.clip(gap * weights / expected, -0.15, 0.15))
 
 
-def forecast(history, *, variant="early"):
-    """Для зимы учесть сдвиг спроса, для остальных месяцев сильнее сгладить сезон."""
+def project(history, *, variant):
+    """Собрать прогноз до согласования товарных долей, используя только историю."""
     if variant not in ("early", "rise", "crest"):
         raise ValueError(f"Unknown winter model: {variant}")
     sales = panel.sales_matrix(history)
@@ -132,6 +132,12 @@ def forecast(history, *, variant="early"):
         warm = (0.60 * profiles.forecast(sales, index, broad)
                 + (0.10 * own + 0.15 * regression) * broad + 0.15 * nearby)
         result[:, ~cold] = warm[:, ~cold]
+    return sales, dates, result
+
+
+def forecast(history, *, variant="early"):
+    """Для зимы учесть сдвиг спроса, для остальных месяцев сильнее сгладить сезон."""
+    sales, dates, result = project(history, variant=variant)
     if variant == "crest":
         result = crest.related_products(sales, result)
         result = crest.recovery(sales, result, dates.month)

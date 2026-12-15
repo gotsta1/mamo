@@ -10,16 +10,20 @@ import early
 import guard
 import neighbors
 import panel
+import relay
 import seasonal
 
 SEASONAL_VARIANTS = ("adaptive", "smooth", "calendar")
 WINTER_VARIANTS = ("rise", "crest", "early")
-VARIANTS = (*WINTER_VARIANTS, "guard", *SEASONAL_VARIANTS, "blend", "panel")
+GROUP_VARIANTS = ("relay", "basket")
+VARIANTS = (*WINTER_VARIANTS, *GROUP_VARIANTS, "guard", *SEASONAL_VARIANTS, "blend", "panel")
 DEFAULT_MODEL = VARIANTS[0]
 
 
 def predict(history, variant=DEFAULT_MODEL):
     """Рассчитать три прогноза на товар, используя только переданную историю."""
+    if variant in GROUP_VARIANTS:
+        return relay.forecast(history, variant=variant)
     if variant in WINTER_VARIANTS:
         return early.forecast(history, variant=variant)
     if variant == "guard":

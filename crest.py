@@ -89,8 +89,8 @@ def _level_gaps(x):
     return future - level - .50 * cycle, future - quarter - .25 * cycle
 
 
-def related_products(y, base):
-    """Поправить уровни крупных SKU, сохранив общий прогноз каждого месяца."""
+def proposed_levels(y, base):
+    """Оценить изменение уровня по товарам со сходной и противоположной динамикой."""
     out = base.copy()
     size = np.log1p(y[:, -12:].mean(axis=1))
     major = np.flatnonzero(size > 5.8)
@@ -121,6 +121,12 @@ def related_products(y, base):
         weight = ((size[rows] - 5.8) / 3.2).clip(0, 1) * trust
         out[rows] *= np.exp(weight[:, None] * .15 * np.tanh(shift / .15))
 
+    return out
+
+
+def related_products(y, base):
+    """Поправить уровни крупных SKU, сохранив общий прогноз каждого месяца."""
+    out = proposed_levels(y, base)
     # Полностью учесть поправку при уровне продаж от 25 средних по ассортименту.
     volume = y[:, -12:].mean(axis=1)
     weight = (np.sqrt(volume / (volume.mean() + 1)) / 5).clip(0, 1)
