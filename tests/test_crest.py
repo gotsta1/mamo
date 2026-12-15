@@ -44,6 +44,18 @@ class CrestTests(unittest.TestCase):
         self.assertTrue(weights)
         np.testing.assert_array_equal(np.concatenate(weights), 1)
 
+    def test_at_boundary_all_tied_neighbors_share_the_last_slot(self):
+        # 47 явных соседей, три претендента на последнее место и сам товар.
+        paths = np.zeros((51, 3))
+        paths[47:50] = [[3., 12., 0.], [6., 0., 0.], [9., 0., 3.]]
+        paths[-1] = 10000.
+        scores = np.array([[.2] * 47 + [0.] * 3 + [-np.inf]])
+        expected = paths[47:50].mean(axis=0) / (47 * np.exp(1.) + 1)
+        result = crest._mean(paths, scores)
+        np.testing.assert_allclose(result[0], expected)
+        order = np.random.default_rng(42).permutation(len(paths))
+        np.testing.assert_allclose(crest._mean(paths[order], scores[:, order]), result)
+
     def test_monthly_totals_and_input_immutability(self):
         y, p = self.sales.copy(), self.base.copy()
         out = crest.related_products(y, p)

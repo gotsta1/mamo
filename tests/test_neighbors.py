@@ -7,6 +7,7 @@ import numpy as np
 import pandas as pd
 
 import neighbors
+from forecast import predict_models
 
 
 def table(values):
@@ -43,6 +44,19 @@ class NeighborTests(unittest.TestCase):
         ratios = np.array([[[1, 7, 3], [3, 4, 1], [2, 3, 5]]])
         weights = np.array([[1, 4, 2]])
         np.testing.assert_array_equal(neighbors._weighted_median(ratios, weights), [[3, 4, 1]])
+
+    def test_returns_cannot_make_the_demand_forecast_negative(self):
+        values = np.full((3, 18), 10.)
+        # Все возможные доноры показывают крупный возврат в целевом месяце.
+        values[:, 6] = -1000.
+        frame = table(values)
+        original = frame.copy()
+        np.testing.assert_array_equal(neighbors.forecast(frame)[:, 0], 0.)
+        with np.errstate(divide="raise", invalid="raise"):
+            for name, result in predict_models(frame).items():
+                with self.subTest(model=name):
+                    self.assertTrue(np.isfinite(result).all() and (result >= 0).all())
+        pd.testing.assert_frame_equal(frame, original)
 
     def test_row_permutation(self):
         rng = np.random.default_rng(42)

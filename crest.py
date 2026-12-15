@@ -71,11 +71,17 @@ def _directions(values):
 def _mean(values, score):
     """Средняя траектория наиболее близких рядов по заданной мере сходства."""
     k = min(48, len(values) - 1)
-    indices = np.argpartition(-score, k - 1, axis=1)[:, :k]
-    selected = np.take_along_axis(score, indices, axis=1)
-    weights = np.exp((selected - selected.max(1, keepdims=True)) / .20)
+    # При ничьей за последнее место делим его вес поровну между всеми
+    # равными соседями. Округление убирает машинный шум только при сравнении.
+    rank = score.round(12)
+    edge = np.partition(rank, -k, axis=1)[:, -k, None]
+    closer = rank > edge
+    equal = rank == edge
+    fraction = (k - closer.sum(1, keepdims=True)) / equal.sum(1, keepdims=True)
+    weights = np.exp((score - score.max(1, keepdims=True)) / .20)
+    weights *= closer + equal * fraction
     weights /= weights.sum(1, keepdims=True)
-    return np.einsum("nk,nkt->nt", weights, values[indices], optimize=True)
+    return weights @ values
 
 
 def _level_gaps(x):

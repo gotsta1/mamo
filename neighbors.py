@@ -70,4 +70,6 @@ def forecast(history, *, k=12, width=18):
     # Без доступных аналогов используем собственный уровень за последние три месяца.
     missing = (weights.sum(axis=1) == 0)
     result[missing] = sales[missing, -3:].mean(axis=1, keepdims=True)
-    return result[np.argsort(order)]
+    # Для поиска аналогов сохраняем знак возвратов в истории. Сам прогноз спроса
+    # ограничен снизу нулём до смешивания и перехода к логарифмам.
+    return result[np.argsort(order)].clip(min=0)
