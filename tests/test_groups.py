@@ -60,6 +60,25 @@ class GroupTests(unittest.TestCase):
         np.testing.assert_allclose(groups.adjust(y[::-1], p[::-1]), out[::-1], atol=1e-8)
         np.testing.assert_array_equal(out[:, 1], 0.)
 
+    def test_cadence_preserves_months_and_permutation(self):
+        y = self.sales
+        p = .32 * self.base
+        p[:, 1] = 0.
+        original = p.copy()
+        changed = groups.cadence(y, p)
+        self.assertTrue(np.isfinite(changed).all() and (changed >= 0).all())
+        np.testing.assert_array_equal(p, original)
+        np.testing.assert_allclose(changed.sum(axis=0), p.sum(axis=0))
+        np.testing.assert_allclose(groups.cadence(y[::-1], p[::-1]), changed[::-1], atol=1e-8)
+        self.assertGreater(abs(changed - p).max(), .01)
+        np.testing.assert_array_equal(changed[:, 1], 0.)
+
+    def test_cadence_ignores_empty_and_high_demand(self):
+        y = self.sales
+        p = y.mean(1, keepdims=True) * np.full(3, 1.5)
+        for history, pred in ((y, p), (y[:1], p[:1]), (0 * y, p)):
+            np.testing.assert_array_equal(groups.cadence(history, pred), pred)
+
     def test_no_group_change_at_high_demand(self):
         y = self.sales
         p = y.mean(1, keepdims=True) * np.full(3, 1.5)

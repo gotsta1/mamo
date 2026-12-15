@@ -10,7 +10,8 @@ import profiles
 
 
 TIMING = ("beam", "bridge", "orbit")
-VARIANTS = ("relay", "basket", "anchor", "grove", *TIMING)
+PROFILE = (*TIMING, "cadence")
+VARIANTS = ("relay", "basket", "anchor", "grove", *PROFILE)
 
 
 def reconcile(sales, pred, *, partial=False):
@@ -60,7 +61,7 @@ def by_size(sales, pred, *, seasonal=False):
 
 def initial_model(variant):
     """У стабильных рядов и у общего индекса разные оценки сдвига спроса."""
-    return "crest" if variant == "basket" or variant in TIMING else "rise"
+    return "crest" if variant == "basket" or variant in PROFILE else "rise"
 
 
 def refine(data, base, *, variant):
@@ -68,7 +69,7 @@ def refine(data, base, *, variant):
     if variant not in VARIANTS:
         raise ValueError(f"Unknown group model: {variant}")
     stable = initial_model(variant) == "crest"
-    seasonal = variant == "grove" or variant in TIMING
+    seasonal = variant == "grove" or variant in PROFILE
     sales, dates = data.sales, data.dates
     reconciled = reconcile(sales, base, partial=stable)
     sized = by_size(sales, reconciled, seasonal=seasonal)
@@ -80,7 +81,9 @@ def refine(data, base, *, variant):
         result = groups.timing(sales, result)
     if variant not in ("relay", "basket"):
         result = groups.quarter(sales, result)
-    if variant in ("bridge", "orbit"):
+    if variant == "cadence":
+        result = groups.cadence(sales, result)
+    if variant in ("bridge", "orbit", "cadence"):
         start = dates[0] - sales.shape[1]
         factor = exposure.multiplier(sales, result, start)
         result *= np.sqrt(factor) if variant == "bridge" else factor

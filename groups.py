@@ -155,3 +155,32 @@ def timing(sales, pred):
         signal += .16 * np.tanh(shift / .32)
         estimates.append(weights @ signal)
     return base * np.exp(.5 * low * np.mean(estimates, axis=0))
+
+
+def cadence(sales, pred):
+    """Перенести заметные различия месяцев на товары со сходным спросом."""
+    y, base = _validate(sales, pred)
+    volume = y[:, -12:].mean(axis=1)
+    if len(y) <= 1 or volume.sum() == 0:
+        return base.copy()
+    index, future = panel._index(y, base)
+    low = _low(index, future)
+    if not low.any():
+        return base.copy()
+
+    # Отделить отклонение от последних двух месяцев и форму прогноза
+    # от общего снижения индекса рынка.
+    scale = (y / index)[:, -12:].mean(axis=1, keepdims=True).clip(min=.1)
+    observed = np.log(y / index / scale + .10)
+    projected = np.log(base / future / scale + .10)
+    change = projected - observed[:, -2:].mean(axis=1, keepdims=True)
+    noise = np.median(abs(np.diff(observed, axis=1)), axis=1, keepdims=True).clip(.07, .35)
+    strength = np.minimum(1., abs(change) / (2 * noise))
+    contrast = projected - projected.mean(axis=1, keepdims=True)
+    signal = .32 * np.tanh(contrast / .32) * strength
+
+    estimates = [weights @ signal[anchors]
+                 for anchors, weights in _groups(y, index, volume, tie=base)]
+    updated = base * np.exp(.5 * low * np.mean(estimates, axis=0))
+    total = updated.sum(axis=0)
+    return updated * np.divide(base.sum(axis=0), total, out=np.ones_like(total), where=total > 0)
