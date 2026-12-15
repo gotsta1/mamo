@@ -27,13 +27,19 @@ def _index(sales, labels=None):
 
 def _calendar(index, trend=0.7, smoothing=1.0, recent=0.0, short=0.0):
     """Оценка годового роста и 12 сглаженных эффектов месяца на лог-шкале."""
-    n = len(index)
     changes = np.log(index[YEAR:] / index[:-YEAR])
-    slope = (
+    growth = (
         trend * np.median(changes)
         + recent * np.median(changes[-6:])
         + short * np.median(changes[-3:])
-    ) / YEAR
+    )
+    return seasonal_curve(index, growth, smoothing)
+
+
+def seasonal_curve(index, growth, smoothing=1.0):
+    """Сгладить месяцы в логарифмах при заданном годовом темпе роста."""
+    n = len(index)
+    slope = growth / YEAR
     time = np.arange(n + HORIZON)
     months = np.eye(YEAR)
     design = months[time % YEAR]

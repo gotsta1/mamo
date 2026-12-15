@@ -56,19 +56,27 @@ def _season_weights(months):
     return low, personal, nearby
 
 
+def adaptive(history, sales, index, future):
+    """Базовая смесь с переданным прогнозом общего индекса."""
+    own = _personal(sales, index)
+    pooled = panel.relative_forecast(sales)
+    return (0.60 * own + 0.25 * pooled) * future + 0.15 * neighbors.forecast(history)
+
+
 def forecast(history, *, variant="adaptive"):
     """Сезонная модель, дополненная регрессией и прогнозом по похожим товарам."""
     sales = panel.sales_matrix(history)
     index = panel._index(sales)
+    if variant == "adaptive":
+        future = panel._calendar(index, trend=0.35, recent=0.10)
+        return adaptive(history, sales, index, future)
+
     personal = _personal(sales, index)
     pooled = panel.relative_forecast(sales)
     nearby = neighbors.forecast(history)
     if variant == "smooth":
         future = panel._calendar(index, trend=0.35, recent=0.10, smoothing=3.0)
         return (0.40 * personal + 0.35 * pooled) * future + 0.25 * nearby
-    if variant == "adaptive":
-        future = panel._calendar(index, trend=0.35, recent=0.10)
-        return (0.60 * personal + 0.25 * pooled) * future + 0.15 * nearby
 
     if variant != "calendar":
         raise ValueError(f"Unknown seasonal model: {variant}")

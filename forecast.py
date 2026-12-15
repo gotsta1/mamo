@@ -6,16 +6,24 @@ from pathlib import Path
 import pandas as pd
 
 from evaluation import load_train, make_submission, save_csv
+import early
+import guard
 import neighbors
 import panel
 import seasonal
 
 SEASONAL_VARIANTS = ("adaptive", "smooth", "calendar")
-VARIANTS = (*SEASONAL_VARIANTS, "blend", "panel")
+WINTER_VARIANTS = ("rise", "early")
+VARIANTS = (*WINTER_VARIANTS, "guard", *SEASONAL_VARIANTS, "blend", "panel")
+DEFAULT_MODEL = VARIANTS[0]
 
 
-def predict(history, variant="adaptive"):
+def predict(history, variant=DEFAULT_MODEL):
     """Рассчитать три прогноза на товар, используя только переданную историю."""
+    if variant in WINTER_VARIANTS:
+        return early.forecast(history, variant=variant)
+    if variant == "guard":
+        return guard.forecast(history)
     if variant in SEASONAL_VARIANTS:
         return seasonal.forecast(history, variant=variant)
     if variant == "blend":
@@ -25,7 +33,7 @@ def predict(history, variant="adaptive"):
     raise ValueError(f"Unknown variant: {variant}")
 
 
-def generate(train_path, test_path, output_path, variant="adaptive"):
+def generate(train_path, test_path, output_path, variant=DEFAULT_MODEL):
     train = load_train(train_path)
     test = pd.read_csv(test_path, dtype=str, keep_default_na=False)
     result = make_submission(train, test, predict(train, variant))
@@ -39,7 +47,7 @@ def main():
     parser.add_argument("--train", type=Path, default=Path("data/train.csv"))
     parser.add_argument("--test", type=Path, default=Path("data/test.csv"))
     parser.add_argument("--output", type=Path, default=Path("submission.csv"))
-    parser.add_argument("--variant", choices=VARIANTS, default="adaptive")
+    parser.add_argument("--variant", choices=VARIANTS, default=DEFAULT_MODEL)
     args = parser.parse_args()
     size = generate(args.train, args.test, args.output, args.variant)
     print(f"{args.output} · {args.variant} · {size} predictions")
