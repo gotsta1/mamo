@@ -6,6 +6,7 @@ from unittest.mock import patch
 import numpy as np
 import pandas as pd
 
+import groups
 import panel
 import profiles
 import relay
@@ -42,7 +43,7 @@ class GroupTests(unittest.TestCase):
 
     def test_calendar_total_is_preserved_in_every_month(self):
         y, p = self.sales.copy(), self.base.copy()
-        result = relay.group_shares(y, p)
+        result = groups.adjust(y, p)
         np.testing.assert_allclose(result.sum(0), p.sum(0))
         self.assertFalse(np.allclose(result, p))
         self.assertTrue(np.isfinite(result).all() and (result >= 0).all())
@@ -54,26 +55,26 @@ class GroupTests(unittest.TestCase):
         y[-1] = y[-2]
         y[:, -1] = 0.
         p[:, 1] = 0.
-        out = relay.group_shares(y, p)
+        out = groups.adjust(y, p)
         np.testing.assert_allclose(out.sum(0), p.sum(0))
-        np.testing.assert_allclose(relay.group_shares(y[::-1], p[::-1]), out[::-1], atol=1e-8)
+        np.testing.assert_allclose(groups.adjust(y[::-1], p[::-1]), out[::-1], atol=1e-8)
         np.testing.assert_array_equal(out[:, 1], 0.)
 
     def test_no_group_change_at_high_demand(self):
         y = self.sales
         p = y.mean(1, keepdims=True) * np.full(3, 1.5)
-        np.testing.assert_array_equal(relay.group_shares(y, p), p)
+        np.testing.assert_array_equal(groups.adjust(y, p), p)
 
     def test_degenerate_panels(self):
         for m in [1, 3]:
             y, p = self.sales[-m:], self.base[-m:]
             if m == 3:
                 y = np.zeros_like(y)
-            np.testing.assert_array_equal(relay.group_shares(y, p), p)
+            np.testing.assert_array_equal(groups.adjust(y, p), p)
         with self.assertRaises(ValueError):
-            relay.group_shares(self.sales[:, -17:], self.base)
+            groups.adjust(self.sales[:, -17:], self.base)
         with self.assertRaises(ValueError):
-            relay.group_shares(self.sales, self.base[:, :2])
+            groups.adjust(self.sales, self.base[:, :2])
 
     def test_posterior_sums_to_one_even_for_extreme_log_scores(self):
         scores = np.array([[0., -10000., -10000.], [1., 1., 1.]])

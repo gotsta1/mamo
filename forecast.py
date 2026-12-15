@@ -15,7 +15,7 @@ import seasonal
 
 SEASONAL_VARIANTS = ("adaptive", "smooth", "calendar")
 WINTER_VARIANTS = ("rise", "crest", "early")
-GROUP_VARIANTS = ("relay", "basket")
+GROUP_VARIANTS = relay.VARIANTS
 VARIANTS = (*WINTER_VARIANTS, *GROUP_VARIANTS, "guard", *SEASONAL_VARIANTS, "blend", "panel")
 DEFAULT_MODEL = VARIANTS[0]
 
