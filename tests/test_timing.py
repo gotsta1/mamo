@@ -58,7 +58,7 @@ class TimingTests(unittest.TestCase):
 
     def test_zero_market(self):
         self.history.iloc[:, 2:] = 0.
-        for variant in ["guard", "early", "rise"]:
+        for variant in ["guard", "early", "rise", "crest"]:
             np.testing.assert_array_equal(predict(self.history, variant), np.zeros((80, 3)))
 
     def test_mixed_season_preserves_warm_columns(self):

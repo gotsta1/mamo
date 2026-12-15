@@ -3,6 +3,7 @@
 import numpy as np
 import pandas as pd
 
+import crest
 import guard
 import neighbors
 import panel
@@ -95,7 +96,7 @@ def winter_index(index, *, adjust=True):
 
 def forecast(history, *, variant="early"):
     """Для зимы учесть сдвиг спроса, для остальных месяцев сильнее сгладить сезон."""
-    if variant not in ("early", "rise"):
+    if variant not in ("early", "rise", "crest"):
         raise ValueError(f"Unknown winter model: {variant}")
     sales = panel.sales_matrix(history)
     index = panel._index(sales)
@@ -114,17 +115,24 @@ def forecast(history, *, variant="early"):
         relative = 0.60 * own + 0.25 * regression
         direct = relative * future + 0.15 * nearby
         winter = 0.35 * direct + 0.40 * response + 0.25 * profiles.forecast(sales, index, future)
-        if variant == "rise":
+        if variant in ("rise", "crest"):
             # Согласуем сумму на всём горизонте перед выбором зимних столбцов.
             trend = np.clip(guard.growth(index), -0.15, 0.18)
             smooth = panel.seasonal_curve(index, trend)
             baseline = relative * smooth + 0.15 * nearby
             target = guard.combine(sales, index, smooth, baseline).sum()
-            winter = rise.adjust(winter, sales, index, demand_gap(index), future[0], target)
+            if variant == "rise":
+                winter = rise.adjust(winter, sales, index, demand_gap(index), future[0], target)
+            else:
+                rate = crest.timing_rate(sales, index)
+                winter = rise.balance(winter, sales, index, rate, target)
         result[:, cold] = winter[:, cold]
     if not cold.all():
         broad = panel._calendar(index, trend=0.35, recent=0.10, smoothing=3.0)
         warm = (0.60 * profiles.forecast(sales, index, broad)
                 + (0.10 * own + 0.15 * regression) * broad + 0.15 * nearby)
         result[:, ~cold] = warm[:, ~cold]
+    if variant == "crest":
+        result = crest.related_products(sales, result)
+        result = crest.recovery(sales, result, dates.month)
     return result

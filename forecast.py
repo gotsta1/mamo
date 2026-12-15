@@ -13,7 +13,7 @@ import panel
 import seasonal
 
 SEASONAL_VARIANTS = ("adaptive", "smooth", "calendar")
-WINTER_VARIANTS = ("rise", "early")
+WINTER_VARIANTS = ("rise", "crest", "early")
 VARIANTS = (*WINTER_VARIANTS, "guard", *SEASONAL_VARIANTS, "blend", "panel")
 DEFAULT_MODEL = VARIANTS[0]
 

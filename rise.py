@@ -48,7 +48,12 @@ def redistribute(winter, rate):
 
 def adjust(winter, sales, index, gap, first_index, target):
     """Уточнить распределение продаж между месяцами и товарами на зимнем горизонте."""
-    rate = gap / 3 / first_index + .12 * spike(sales, index)
+    return balance(winter, sales, index, gap / 3 / first_index, target)
+
+
+def balance(winter, sales, index, common_rate, target):
+    """Учесть индивидуальные всплески и восстановить общий прогноз за три месяца."""
+    rate = common_rate + .12 * spike(sales, index)
     shifted = redistribute(winter, rate)
     adjusted = shifted * (1 + timing(sales))
     total = adjusted.sum()
