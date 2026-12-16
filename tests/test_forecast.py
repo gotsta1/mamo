@@ -46,6 +46,10 @@ class ForecastTests(unittest.TestCase):
                     self.assertEqual(list(output), ["id", "prediction"])
                     self.assertEqual(output.id.tolist(), test.id.tolist())
                     self.assertTrue(np.isfinite(output.prediction).all())
+            generate(train_path, test_path, result)
+            default_output = result.read_bytes()
+            generate(train_path, test_path, result, "anchor")
+            self.assertEqual(default_output, result.read_bytes())
             with self.assertRaises(ValueError):
                 generate(train_path, test_path, train_path)
             with self.assertRaises(ValueError):
